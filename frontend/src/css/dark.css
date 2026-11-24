@@ -1,0 +1,152 @@
+/* ============================================================
+   DARK.CSS — Surcharges pour le mode sombre
+   Appliqué quand <html data-theme="dark">
+   ============================================================ */
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* Topbar */
+[data-theme="dark"] .topbar {
+  background: var(--surface);
+  border-bottom-color: var(--border);
+}
+
+/* Sidebar — déjà sombre par défaut, quelques ajustements */
+[data-theme="dark"] .sidebar {
+  background: #060c16;
+}
+[data-theme="dark"] .sidebar-toggle {
+  background: #1e293b;
+  border-color: #060c16;
+}
+
+/* Cards */
+[data-theme="dark"] .card,
+[data-theme="dark"] .kpi-card {
+  background: var(--surface);
+  border-color: var(--border);
+}
+[data-theme="dark"] .card-footer,
+[data-theme="dark"] .modal-footer {
+  background: var(--surface-2);
+}
+
+/* Tableaux */
+[data-theme="dark"] .table th {
+  background: var(--surface-2);
+}
+[data-theme="dark"] .table tbody tr:hover {
+  background: var(--surface-2);
+}
+[data-theme="dark"] .table-wrapper {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+/* Formulaires */
+[data-theme="dark"] .form-input,
+[data-theme="dark"] .form-select,
+[data-theme="dark"] .form-textarea {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+[data-theme="dark"] .form-input::placeholder { color: var(--muted); }
+[data-theme="dark"] .form-select option { background: var(--surface-2); }
+
+/* Modals */
+[data-theme="dark"] .modal {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+/* Toasts */
+[data-theme="dark"] .toast {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+/* Boutons */
+[data-theme="dark"] .btn-secondary {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+[data-theme="dark"] .btn-secondary:hover { background: var(--border); }
+
+[data-theme="dark"] .btn-ghost:hover { background: var(--surface-2); }
+[data-theme="dark"] .btn-ghost { color: var(--text); }
+
+/* Badges */
+[data-theme="dark"] .badge-muted { background: var(--surface-2); }
+
+/* Dropdown */
+[data-theme="dark"] .dropdown-menu {
+  background: var(--surface);
+  border-color: var(--border);
+}
+[data-theme="dark"] .dropdown-item:hover { background: var(--surface-2); }
+
+/* Toolbar / search */
+[data-theme="dark"] .search-input-wrapper input {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+[data-theme="dark"] .search-input-wrapper input:focus { background: var(--surface); }
+
+/* Page selector */
+[data-theme="dark"] .page-btn {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+[data-theme="dark"] .page-btn:hover { background: var(--surface-2); }
+
+/* Empty state */
+[data-theme="dark"] .empty-state-icon { background: var(--surface-2); }
+
+/* Chart canvas — fond transparent (Chart.js s'adapte) */
+[data-theme="dark"] canvas { filter: none; }
+
+/* Alertes stock */
+[data-theme="dark"] .alert-warning { background: rgba(245,158,11,0.12); }
+[data-theme="dark"] .alert-danger  { background: rgba(244,63,94,0.12); }
+[data-theme="dark"] .alert-info    { background: rgba(14,165,233,0.12); }
+[data-theme="dark"] .alert-success { background: rgba(16,185,129,0.12); }
+
+/* Panier */
+[data-theme="dark"] .cart-qty-input {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+/* Sidebar user, theme toggle */
+[data-theme="dark"] .sidebar {
+  background: var(--dark-bg, #060c16);
+}
+
+/* Scrollbar */
+[data-theme="dark"] * {
+  scrollbar-color: var(--border) var(--surface-2);
+}
+[data-theme="dark"] *::-webkit-scrollbar { width: 6px; height: 6px; }
+[data-theme="dark"] *::-webkit-scrollbar-track { background: var(--surface-2); }
+[data-theme="dark"] *::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* Scroll principal */
+[data-theme="dark"] .page-content { background: var(--bg); }
+
+/* Transition globale pour changement de thème */
+*, *::before, *::after {
+  transition-property: background-color, border-color, color;
+  transition-duration: 200ms;
+  transition-timing-function: ease;
+}
+/* Exceptions: pas de transition sur transform, width, etc. */
+.sidebar, .modal, .toast, .dropdown-menu, .btn {
+  transition-property: all;
+}

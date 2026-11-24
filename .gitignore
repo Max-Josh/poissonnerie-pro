@@ -1,0 +1,39 @@
+# ============================================================
+#  .gitignore — Poissonnerie Pro
+# ============================================================
+
+# Configuration sensible (mots de passe BDD)
+config/database.php
+
+# Scripts temporaires à ne pas partager
+scripts/seed_*.php
+hash.php
+
+# Fichiers système Windows
+Thumbs.db
+desktop.ini
+
+# Fichiers système Mac
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# Éditeurs
+.vscode/
+.idea/
+
+# Sauvegardes
+*.sql.bak
+backups/
+
+# Fichiers temporaires
+*.tmp
+*.temp
+
+# .NET (csharp-api)
+csharp-api/**/bin/
+csharp-api/**/obj/
+csharp-api/**/appsettings.Development.json
+.vercel

@@ -1,0 +1,42 @@
+# Autoriser l’accès global
+Require all granted
+
+# UTF-8 partout
+AddDefaultCharset UTF-8
+
+# Activer la réécriture d'URL
+Options -Indexes
+RewriteEngine On
+
+# Bloquer l'accès direct aux fichiers config
+<FilesMatch "^(database|auth)\.php$">
+    Require all denied
+</FilesMatch>
+
+# Bloquer l'accès au dossier sql/
+RewriteRule ^sql/ - [F,L]
+
+# Bloquer l'accès aux fichiers sensibles
+<FilesMatch "\.(sql|log|sh|env|bak|gz)$">
+    Require all denied
+</FilesMatch>
+
+# Rediriger la racine vers l'app
+RewriteRule ^$ index.php [L,R=302]
+
+# Sécurité HTTP headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options    "nosniff"
+    Header always set X-Frame-Options           "SAMEORIGIN"
+    Header always set X-XSS-Protection          "1; mode=block"
+    Header always set Referrer-Policy           "strict-origin-when-cross-origin"
+    <FilesMatch "\.php$">
+        Header set Cache-Control "no-store, no-cache, must-revalidate"
+        Header set Pragma "no-cache"
+    </FilesMatch>
+</IfModule>
+
+# Encodage fichiers
+<IfModule mod_mime.c>
+    AddCharset UTF-8 .php .html .js .css .json
+</IfModule>
