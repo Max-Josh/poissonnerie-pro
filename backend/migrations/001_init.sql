@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
   nom                  TEXT    NOT NULL,
   prenom               TEXT,
   email                TEXT    NOT NULL UNIQUE,
+  telephone            TEXT,
+  poste                TEXT,
   mot_de_passe         TEXT    NOT NULL,
   role                 TEXT    NOT NULL DEFAULT 'vendeur'
                          CHECK (role IN ('super_admin','admin','gerant','vendeur')),
@@ -179,14 +181,43 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
   FOREIGN KEY (utilisateur_id) REFERENCES utilisateurs(id) ON DELETE CASCADE
 );
 
+-- ── logs_actions ─────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS logs_actions (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  magasin_id      INTEGER NOT NULL DEFAULT 0,
+  utilisateur_id  INTEGER NOT NULL DEFAULT 0,
+  utilisateur_nom TEXT,
+  role            TEXT,
+  action          TEXT    NOT NULL,
+  entite          TEXT    NOT NULL,
+  entite_id       INTEGER,
+  entite_nom      TEXT,
+  details         TEXT,
+  ip_address      TEXT,
+  statut          TEXT    NOT NULL DEFAULT 'succes',
+  created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ── connexions ───────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS connexions (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  utilisateur_id  INTEGER NOT NULL,
+  magasin_id      INTEGER NOT NULL,
+  ip_address      TEXT,
+  user_agent      TEXT,
+  statut          TEXT    NOT NULL DEFAULT 'succes',
+  created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
 -- ── Index ─────────────────────────────────────────────────────
-CREATE INDEX IF NOT EXISTS idx_util_magasin       ON utilisateurs(magasin_id);
-CREATE INDEX IF NOT EXISTS idx_prod_magasin_actif ON produits(magasin_id, actif);
+CREATE INDEX IF NOT EXISTS idx_util_magasin        ON utilisateurs(magasin_id);
+CREATE INDEX IF NOT EXISTS idx_prod_magasin_actif  ON produits(magasin_id, actif);
 CREATE INDEX IF NOT EXISTS idx_ventes_magasin_date ON ventes(magasin_id, date_vente);
 CREATE INDEX IF NOT EXISTS idx_ventes_statut       ON ventes(statut);
 CREATE INDEX IF NOT EXISTS idx_mvt_produit         ON mouvements_stock(produit_id);
 CREATE INDEX IF NOT EXISTS idx_mvt_magasin_date    ON mouvements_stock(magasin_id, date_mouvement);
 CREATE INDEX IF NOT EXISTS idx_appro_magasin       ON approvisionnements(magasin_id, date_appro);
 CREATE INDEX IF NOT EXISTS idx_refresh_token       ON refresh_tokens(token_hash);
+CREATE INDEX IF NOT EXISTS idx_logs_magasin_date   ON logs_actions(magasin_id, created_at);
 
 PRAGMA foreign_keys = ON;

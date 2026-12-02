@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Connexion — Poissonnerie Pro</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/icon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icons/icon-180.png">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0c4a6e">
+  <link rel="stylesheet" href="/src/css/main.css">
+  <link rel="stylesheet" href="/src/css/components.css">
+  <link rel="stylesheet" href="/src/css/login.css">
+  <link rel="stylesheet" href="/src/css/dark.css">
+  <link rel="stylesheet" href="/src/css/app.css">
+</head>
+<body>
+  <main class="login-page">
+    <div class="wave-bg" aria-hidden="true">
+      <div class="bubble bubble-1"></div>
+      <div class="bubble bubble-2"></div>
+      <div class="bubble bubble-3"></div>
+      <svg class="wave-layer wave-layer-1" viewBox="0 0 1440 220" preserveAspectRatio="none">
+        <path fill="#38bdf8" d="M0,128L60,138.7C120,149,240,171,360,165.3C480,160,600,128,720,122.7C840,117,960,139,1080,149.3C1200,160,1320,160,1380,160L1440,160L1440,220L0,220Z"></path>
+      </svg>
+      <svg class="wave-layer wave-layer-2" viewBox="0 0 1440 220" preserveAspectRatio="none">
+        <path fill="#0ea5e9" d="M0,160L80,144C160,128,320,96,480,106.7C640,117,800,171,960,181.3C1120,192,1280,160,1360,144L1440,128L1440,220L0,220Z"></path>
+      </svg>
+      <svg class="wave-layer wave-layer-3" viewBox="0 0 1440 220" preserveAspectRatio="none">
+        <path fill="#7dd3fc" d="M0,192L120,176C240,160,480,128,720,138.7C960,149,1200,203,1320,213.3L1440,220L0,220Z"></path>
+      </svg>
+    </div>
+
+    <section class="login-card">
+      <div class="login-logo">
+        <div class="login-logo-icon">
+          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="64" height="64" rx="16" fill="rgba(14,165,233,0.22)" stroke="rgba(56,189,248,0.45)" stroke-width="1.5"/>
+            <path d="M16 32C21 21 34 17 47 24C50 25.6 52 28.5 52 32C52 35.5 50 38.4 47 40C34 47 21 43 16 32Z" fill="#38bdf8"/>
+            <path d="M16 32L9 25V39L16 32Z" fill="#0ea5e9"/>
+            <circle cx="42" cy="30" r="2.5" fill="#071e35"/>
+          </svg>
+        </div>
+        <div class="login-logo-text">
+          <span class="login-logo-name">Poissonnerie Pro</span>
+          <span class="login-logo-subtitle">Gestion Multi-Magasins &amp; POS</span>
+        </div>
+      </div>
+
+      <h1 class="login-title">Bienvenue à bord</h1>
+      <p class="login-subtitle">Sélectionnez votre point de vente pour accéder au tableau de bord</p>
+
+      <div id="login-error" class="login-error hidden" role="alert"></div>
+
+      <form id="login-form" class="login-form" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="magasin_id">Magasin / Point de vente</label>
+          <select id="magasin_id" class="form-select" required>
+            <option value="">Chargement des magasins...</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="email">Adresse email</label>
+          <div class="input-group">
+            <span class="input-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+            </span>
+            <input id="email" type="email" class="form-input" placeholder="admin@port.ci" autocomplete="email" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="password">Mot de passe</label>
+          <div class="input-group" style="position:relative;">
+            <span class="input-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </span>
+            <input id="password" type="password" class="form-input" placeholder="••••••••" autocomplete="current-password" required style="padding-right:44px;">
+            <button type="button" id="toggle-pwd" aria-label="Afficher le mot de passe" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);color:rgba(255,255,255,0.6);font-size:12px;font-weight:600;">Voir</button>
+          </div>
+        </div>
+
+        <button id="btn-submit" type="submit" class="btn-login">
+          <span>Se connecter</span>
+        </button>
+      </form>
+
+      <div class="demo-box">
+        <div class="demo-box-title">Accès démo instantané (mot de passe : password)</div>
+        <div class="demo-pills">
+          <button type="button" class="demo-pill" data-code="MAG001" data-email="admin@port.ci">
+            <strong>Admin — Port (MAG001)</strong>
+            admin@port.ci
+          </button>
+          <button type="button" class="demo-pill" data-code="MAG001" data-email="vendeur@port.ci">
+            <strong>Vendeur — Port (MAG001)</strong>
+            vendeur@port.ci
+          </button>
+          <button type="button" class="demo-pill" data-code="MAG001" data-email="gerant@port.ci">
+            <strong>Gérant — Port (MAG001)</strong>
+            gerant@port.ci
+          </button>
+          <button type="button" class="demo-pill" data-code="MAG002" data-email="admin@marche.ci">
+            <strong>Admin — Marché (MAG002)</strong>
+            admin@marche.ci
+          </button>
+        </div>
+      </div>
+
+      <p class="login-footer">Poissonnerie Pro v3.1 · Architecture sécurisée JWT &amp; RBAC</p>
+    </section>
+  </main>
+
+  <script type="module" src="/src/js/login.js"></script>
+</body>
+</html>

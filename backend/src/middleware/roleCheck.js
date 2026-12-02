@@ -1,7 +1,8 @@
 'use strict';
 // ============================================================
-//  middleware/roleCheck.js – Vérification des rôles
+//  middleware/roleCheck.js – Contrôle RBAC + Audit des refus
 // ============================================================
+const { logFromReq } = require('../services/auditService');
 
 const ROLE_HIERARCHY = {
   super_admin: 4,
@@ -10,15 +11,13 @@ const ROLE_HIERARCHY = {
   vendeur:     1,
 };
 
-/**
- * requireRole(['admin', 'super_admin']) → autorise uniquement ces rôles
- */
 function requireRole(roles) {
   return (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ success: false, message: 'Non authentifié' });
     }
     if (!roles.includes(req.user.role)) {
+      logFromReq(req, 'ACCES_REFUSE', 'systeme', null, req.originalUrl, { roles_requis: roles }, 'bloque');
       return res.status(403).json({
         success: false,
         message: `Accès refusé – rôle requis : ${roles.join(' ou ')}`,
@@ -28,9 +27,6 @@ function requireRole(roles) {
   };
 }
 
-/**
- * requireMinRole('gerant') → autorise gerant, admin, super_admin
- */
 function requireMinRole(minRole) {
   return (req, res, next) => {
     if (!req.user) {
@@ -39,6 +35,7 @@ function requireMinRole(minRole) {
     const userLevel = ROLE_HIERARCHY[req.user.role] || 0;
     const minLevel  = ROLE_HIERARCHY[minRole] || 99;
     if (userLevel < minLevel) {
+      logFromReq(req, 'ACCES_REFUSE', 'systeme', null, req.originalUrl, { role_min: minRole }, 'bloque');
       return res.status(403).json({
         success: false,
         message: `Accès refusé – rôle minimum requis : ${minRole}`,

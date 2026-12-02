@@ -1,18 +1,54 @@
 'use strict';
 // ============================================================
-//  routes/auth.js – Login / Logout / Refresh / Change-password
+//  routes/auth.js – Magasins publics / Login / Logout / Refresh / Me / Password
 // ============================================================
-const router  = require('express').Router();
+const router = require('express').Router();
 const { body, validationResult } = require('express-validator');
-const { getDB }  = require('../config/database');
-const authSvc    = require('../services/authService');
+const { getDB } = require('../config/database');
+const authSvc   = require('../services/authService');
+const { logAction, logFromReq } = require('../services/auditService');
 const { requireAuth } = require('../middleware/auth');
 const { authLimiter } = require('../middleware/rateLimiter');
 
+// ── GET /api/auth/magasins (public — sélecteur page login) ───
+router.get('/magasins', (req, res) => {
+  try {
+    const magasins = getDB().prepare(`
+      SELECT id, code_magasin, nom, ville
+      FROM magasins
+      WHERE actif = 1
+      ORDER BY id ASC
+    `).all();
+    return res.json({ success: true, data: { magasins } });
+  } catch (err) {
+    console.error('[auth/magasins]', err);
+    return res.status(500).json({ success: false, message: 'Erreur serveur' });
+  }
+});
+
+// ── GET /api/auth/me ─────────────────────────────────────────
+router.get('/me', requireAuth, (req, res) => {
+  try {
+    const user = getDB().prepare(`
+      SELECT u.id, u.magasin_id, u.nom, u.prenom, u.email, u.telephone, u.poste, u.role,
+             u.must_change_password, u.dernier_login,
+             m.nom AS magasin_nom, m.code_magasin, m.ville AS magasin_ville
+      FROM utilisateurs u
+      JOIN magasins m ON m.id = u.magasin_id
+      WHERE u.id = ? AND u.actif = 1
+    `).get(req.user.sub);
+
+    if (!user) return res.status(404).json({ success: false, message: 'Utilisateur introuvable' });
+    return res.json({ success: true, data: { user } });
+  } catch (err) {
+    console.error('[auth/me]', err);
+    return res.status(500).json({ success: false, message: 'Erreur serveur' });
+  }
+});
+
 // ── POST /api/auth/login ─────────────────────────────────────
 router.post('/login', authLimiter, [
-  body('magasin_id').isInt({ min: 1 }).withMessage('magasin_id invalide'),
-  body('email').isEmail().withMessage('Email invalide'),
+  body('email').isEmail().normalizeEmail().withMessage('Email invalide'),
   body('mot_de_passe').notEmpty().withMessage('Mot de passe requis'),
 ], async (req, res) => {
   const errors = validationResult(req);
@@ -20,38 +56,62 @@ router.post('/login', authLimiter, [
     return res.status(422).json({ success: false, message: 'Données invalides', errors: errors.array() });
   }
 
-  const { magasin_id, email, mot_de_passe } = req.body;
+  const { magasin_id, code_magasin, email, mot_de_passe } = req.body;
   const db = getDB();
 
   try {
-    // 1. Vérifier le magasin
-    const magasin = db.prepare('SELECT * FROM magasins WHERE id = ? AND actif = 1').get(magasin_id);
+    let magasin;
+    if (magasin_id) {
+      magasin = db.prepare('SELECT * FROM magasins WHERE id = ? AND actif = 1').get(parseInt(magasin_id, 10));
+    } else if (code_magasin) {
+      magasin = db.prepare('SELECT * FROM magasins WHERE UPPER(code_magasin) = UPPER(?) AND actif = 1').get(String(code_magasin).trim());
+    }
+
     if (!magasin) {
       return res.status(404).json({ success: false, message: 'Magasin introuvable ou inactif' });
     }
 
-    // 2. Vérifier l'utilisateur
     const user = db.prepare(`
       SELECT u.*, m.nom AS magasin_nom, m.code_magasin
       FROM utilisateurs u
       JOIN magasins m ON m.id = u.magasin_id
-      WHERE u.email = ? AND u.magasin_id = ? AND u.actif = 1
-    `).get(email, magasin_id);
+      WHERE LOWER(u.email) = LOWER(?) AND u.magasin_id = ? AND u.actif = 1
+    `).get(email, magasin.id);
 
-    if (!user) {
+    if (!user || !(await authSvc.verifyPassword(mot_de_passe, user.mot_de_passe))) {
+      logAction({
+        magasin_id: magasin.id,
+        utilisateur_nom: email,
+        action: 'CONNEXION',
+        entite: 'session',
+        entite_nom: magasin.code_magasin,
+        ip_address: req.ip,
+        statut: 'echec',
+      });
       return res.status(401).json({ success: false, message: 'Email ou mot de passe incorrect' });
     }
 
-    // 3. Vérifier le mot de passe
-    const passwordOk = await authSvc.verifyPassword(mot_de_passe, user.mot_de_passe);
-    if (!passwordOk) {
-      return res.status(401).json({ success: false, message: 'Email ou mot de passe incorrect' });
-    }
-
-    // 4. Mettre à jour dernier_login
     db.prepare("UPDATE utilisateurs SET dernier_login = datetime('now') WHERE id = ?").run(user.id);
 
-    // 5. Générer les tokens
+    try {
+      db.prepare(`
+        INSERT INTO connexions (utilisateur_id, magasin_id, ip_address, user_agent, statut)
+        VALUES (?, ?, ?, ?, 'succes')
+      `).run(user.id, magasin.id, req.ip || null, req.get('user-agent') || null);
+    } catch (_) { /* non bloquant */ }
+
+    logAction({
+      magasin_id: magasin.id,
+      utilisateur_id: user.id,
+      utilisateur_nom: [user.nom, user.prenom].filter(Boolean).join(' '),
+      role: user.role,
+      action: 'CONNEXION',
+      entite: 'session',
+      entite_nom: magasin.nom,
+      ip_address: req.ip,
+      statut: 'succes',
+    });
+
     const accessToken  = authSvc.generateAccessToken(user);
     const refreshToken = await authSvc.generateRefreshToken(user.id);
 
@@ -59,14 +119,16 @@ router.post('/login', authLimiter, [
       success: true,
       message: `Connexion réussie – ${magasin.nom}`,
       data: {
-        access_token:          accessToken,
-        refresh_token:         refreshToken,
-        must_change_password:  !!user.must_change_password,
+        access_token:         accessToken,
+        refresh_token:        refreshToken,
+        must_change_password: !!user.must_change_password,
         user: {
           id:           user.id,
           nom:          user.nom,
           prenom:       user.prenom,
           email:        user.email,
+          telephone:    user.telephone,
+          poste:        user.poste,
           role:         user.role,
           magasin_id:   user.magasin_id,
           magasin_nom:  user.magasin_nom,
@@ -83,6 +145,7 @@ router.post('/login', authLimiter, [
 // ── POST /api/auth/logout ────────────────────────────────────
 router.post('/logout', requireAuth, (req, res) => {
   authSvc.revokeRefreshTokens(req.user.sub);
+  logFromReq(req, 'DECONNEXION', 'session', req.user.sub, req.user.email);
   return res.json({ success: true, message: 'Déconnexion réussie' });
 });
 
@@ -99,8 +162,8 @@ router.post('/refresh', async (req, res) => {
   }
 
   try {
-    const accessToken  = authSvc.generateAccessToken(user);
-    const newRefresh   = await authSvc.generateRefreshToken(user.id);
+    const accessToken = authSvc.generateAccessToken(user);
+    const newRefresh  = await authSvc.generateRefreshToken(user.id);
     return res.json({
       success: true,
       data: { access_token: accessToken, refresh_token: newRefresh },
@@ -123,8 +186,11 @@ router.post('/change-password', requireAuth, [
   }
 
   const { ancien_mot_de_passe, nouveau_mot_de_passe } = req.body;
-  const db = getDB();
+  if (ancien_mot_de_passe === nouveau_mot_de_passe) {
+    return res.status(422).json({ success: false, message: 'Le nouveau mot de passe doit être différent de l\'ancien' });
+  }
 
+  const db = getDB();
   try {
     const user = db.prepare('SELECT * FROM utilisateurs WHERE id = ?').get(req.user.sub);
     if (!user) return res.status(404).json({ success: false, message: 'Utilisateur introuvable' });
@@ -140,6 +206,7 @@ router.post('/change-password', requireAuth, [
     `).run(hash, user.id);
 
     authSvc.revokeRefreshTokens(user.id);
+    logFromReq(req, 'MODIFICATION', 'mot_de_passe', user.id, user.email);
 
     return res.json({ success: true, message: 'Mot de passe modifié avec succès' });
   } catch (err) {

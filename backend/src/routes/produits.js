@@ -1,21 +1,35 @@
 'use strict';
 // ============================================================
-//  routes/produits.js – CRUD Produits
+//  routes/produits.js – CRUD Produits + Catégories
 // ============================================================
 const router = require('express').Router();
 const { body, validationResult } = require('express-validator');
 const { getDB } = require('../config/database');
 const { requireAuth } = require('../middleware/auth');
 const { requireMinRole } = require('../middleware/roleCheck');
+const { logFromReq } = require('../services/auditService');
+
+const VALID_UNITS = ['kg', 'g', 'piece', 'lot', 'litre'];
 
 router.use(requireAuth);
+
+// ── GET /api/produits/categories ─────────────────────────────
+router.get('/categories', (req, res) => {
+  try {
+    const categories = getDB().prepare('SELECT * FROM categories_produits ORDER BY nom').all();
+    return res.json({ success: true, data: { categories } });
+  } catch (err) {
+    console.error('[produits/categories]', err);
+    return res.status(500).json({ success: false, message: 'Erreur serveur' });
+  }
+});
 
 // ── GET /api/produits ────────────────────────────────────────
 router.get('/', (req, res) => {
   const db  = getDB();
   const mid = req.user.magasin_id;
   try {
-    const { categorie_id, search, avec_inactifs } = req.query;
+    const { categorie_id, search, avec_inactifs, code } = req.query;
     let sql = `
       SELECT p.*, c.nom AS categorie_nom, c.couleur AS categorie_couleur
       FROM produits p
@@ -25,8 +39,12 @@ router.get('/', (req, res) => {
     const params = [mid];
 
     if (!avec_inactifs) { sql += ' AND p.actif = 1'; }
-    if (categorie_id)   { sql += ' AND p.categorie_id = ?'; params.push(categorie_id); }
-    if (search)         { sql += ' AND p.nom LIKE ?'; params.push(`%${search}%`); }
+    if (categorie_id)   { sql += ' AND p.categorie_id = ?'; params.push(parseInt(categorie_id, 10)); }
+    if (code)           { sql += ' AND UPPER(p.code_produit) = UPPER(?)'; params.push(String(code).trim()); }
+    if (search) {
+      sql += ' AND (p.nom LIKE ? OR p.code_produit LIKE ?)';
+      params.push(`%${search}%`, `%${search}%`);
+    }
     sql += ' ORDER BY p.nom ASC';
 
     const produits = db.prepare(sql).all(...params);
@@ -39,12 +57,16 @@ router.get('/', (req, res) => {
 
 // ── POST /api/produits ───────────────────────────────────────
 router.post('/', requireMinRole('gerant'), [
-  body('nom').notEmpty().withMessage('Le nom est requis'),
+  body('nom').trim().notEmpty().withMessage('Le nom est requis'),
   body('prix_vente').isFloat({ min: 0 }).withMessage('Prix de vente invalide'),
+  body('prix_achat').optional().isFloat({ min: 0 }).withMessage('Prix d\'achat invalide'),
+  body('stock_actuel').optional().isFloat({ min: 0 }).withMessage('Stock initial invalide'),
+  body('stock_minimum').optional().isFloat({ min: 0 }).withMessage('Stock minimum invalide'),
+  body('unite').optional().isIn(VALID_UNITS).withMessage('Unité invalide'),
 ], (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    return res.status(422).json({ success: false, errors: errors.array() });
+    return res.status(422).json({ success: false, message: errors.array()[0].msg, errors: errors.array() });
   }
 
   const db  = getDB();
@@ -55,18 +77,42 @@ router.post('/', requireMinRole('gerant'), [
   } = req.body;
 
   try {
-    const result = db.prepare(`
-      INSERT INTO produits
-        (magasin_id, categorie_id, code_produit, nom, description,
-         prix_achat, prix_vente, stock_actuel, stock_minimum, unite)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(mid, categorie_id || null, code_produit || null, nom, description || null,
-           prix_achat, prix_vente, stock_actuel, stock_minimum, unite);
+    const result = db.transaction(() => {
+      const ins = db.prepare(`
+        INSERT INTO produits
+          (magasin_id, categorie_id, code_produit, nom, description,
+           prix_achat, prix_vente, stock_actuel, stock_minimum, unite)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        mid,
+        categorie_id ? parseInt(categorie_id, 10) : null,
+        code_produit ? String(code_produit).trim() : null,
+        String(nom).trim(),
+        description ? String(description).trim() : null,
+        parseFloat(prix_achat) || 0,
+        parseFloat(prix_vente),
+        parseFloat(stock_actuel) || 0,
+        parseFloat(stock_minimum) || 0,
+        unite
+      );
 
+      if (parseFloat(stock_actuel) > 0) {
+        db.prepare(`
+          INSERT INTO mouvements_stock
+            (produit_id, magasin_id, type_mouvement, quantite, stock_avant, stock_apres,
+             utilisateur_id, notes)
+          VALUES (?, ?, 'entree', ?, 0, ?, ?, 'Stock initial à la création')
+        `).run(ins.lastInsertRowid, mid, parseFloat(stock_actuel), parseFloat(stock_actuel), req.user.sub);
+      }
+
+      return ins.lastInsertRowid;
+    })();
+
+    logFromReq(req, 'CREATION', 'produit', result, nom, { prix_vente, unite });
     return res.status(201).json({
       success: true,
-      message: 'Produit créé',
-      data: { id: result.lastInsertRowid },
+      message: 'Produit créé avec succès',
+      data: { id: result },
     });
   } catch (err) {
     console.error('[produits/POST]', err);
@@ -75,13 +121,17 @@ router.post('/', requireMinRole('gerant'), [
 });
 
 // ── PUT /api/produits/:id ────────────────────────────────────
+// Note : stock_actuel doit passer par /api/stock/correction pour préserver la traçabilité
 router.put('/:id', requireMinRole('gerant'), [
-  body('nom').optional().notEmpty(),
+  body('nom').optional().trim().notEmpty(),
   body('prix_vente').optional().isFloat({ min: 0 }),
+  body('prix_achat').optional().isFloat({ min: 0 }),
+  body('stock_minimum').optional().isFloat({ min: 0 }),
+  body('unite').optional().isIn(VALID_UNITS),
 ], (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    return res.status(422).json({ success: false, errors: errors.array() });
+    return res.status(422).json({ success: false, message: 'Données invalides', errors: errors.array() });
   }
 
   const db  = getDB();
@@ -94,7 +144,7 @@ router.put('/:id', requireMinRole('gerant'), [
 
     const fields = [
       'categorie_id', 'code_produit', 'nom', 'description',
-      'prix_achat', 'prix_vente', 'stock_actuel', 'stock_minimum', 'unite', 'actif',
+      'prix_achat', 'prix_vente', 'stock_minimum', 'unite', 'actif',
     ];
     const updates = [];
     const params  = [];
@@ -102,7 +152,7 @@ router.put('/:id', requireMinRole('gerant'), [
     for (const f of fields) {
       if (req.body[f] !== undefined) {
         updates.push(`${f} = ?`);
-        params.push(req.body[f]);
+        params.push(req.body[f] === '' && (f === 'categorie_id' || f === 'code_produit') ? null : req.body[f]);
       }
     }
 
@@ -113,8 +163,8 @@ router.put('/:id', requireMinRole('gerant'), [
     updates.push("updated_at = datetime('now')");
     params.push(id, mid);
 
-    db.prepare(`UPDATE produits SET ${updates.join(', ')} WHERE id = ? AND magasin_id = ?`)
-      .run(...params);
+    db.prepare(`UPDATE produits SET ${updates.join(', ')} WHERE id = ? AND magasin_id = ?`).run(...params);
+    logFromReq(req, 'MODIFICATION', 'produit', id, req.body.nom || existing.nom);
 
     return res.json({ success: true, message: 'Produit mis à jour' });
   } catch (err) {
@@ -134,15 +184,12 @@ router.delete('/:id', requireMinRole('gerant'), (req, res) => {
     const produit = db.prepare('SELECT * FROM produits WHERE id = ? AND magasin_id = ?').get(id, mid);
     if (!produit) return res.status(404).json({ success: false, message: 'Produit introuvable' });
 
-    // Vérifier dépendances (ventes liées)
-    const nbVentes = db.prepare(`
-      SELECT COUNT(*) AS nb FROM vente_details WHERE produit_id = ?
-    `).get(id).nb;
+    const nbVentes = db.prepare('SELECT COUNT(*) AS nb FROM vente_details WHERE produit_id = ?').get(id).nb;
+    const hasDeps  = nbVentes > 0;
 
-    const hasDeps = nbVentes > 0;
-
-    if (role === 'super_admin' && req.body.suppression_definitive && !hasDeps) {
+    if (role === 'super_admin' && req.body && req.body.suppression_definitive && !hasDeps) {
       db.prepare('DELETE FROM produits WHERE id = ? AND magasin_id = ?').run(id, mid);
+      logFromReq(req, 'SUPPRESSION', 'produit', id, produit.nom);
       return res.json({ success: true, message: 'Produit supprimé définitivement' });
     }
 
@@ -153,9 +200,9 @@ router.delete('/:id', requireMinRole('gerant'), (req, res) => {
       });
     }
 
-    // Désactivation (soft delete)
     db.prepare(`UPDATE produits SET actif = 0, updated_at = datetime('now') WHERE id = ? AND magasin_id = ?`)
       .run(id, mid);
+    logFromReq(req, 'DESACTIVATION', 'produit', id, produit.nom);
 
     return res.json({
       success: true,
@@ -164,16 +211,6 @@ router.delete('/:id', requireMinRole('gerant'), (req, res) => {
     });
   } catch (err) {
     console.error('[produits/DELETE]', err);
-    return res.status(500).json({ success: false, message: 'Erreur serveur' });
-  }
-});
-
-// ── GET /api/produits/categories ─────────────────────────────
-router.get('/categories', (req, res) => {
-  try {
-    const categories = getDB().prepare('SELECT * FROM categories_produits ORDER BY nom').all();
-    return res.json({ success: true, data: { categories } });
-  } catch (err) {
     return res.status(500).json({ success: false, message: 'Erreur serveur' });
   }
 });

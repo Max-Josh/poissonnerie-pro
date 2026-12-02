@@ -1,28 +1,28 @@
 import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  root: '.',
-  // Plusieurs points d'entrée HTML
+  root: __dirname,
+  publicDir: path.join(__dirname, 'public'),
   build: {
     rollupOptions: {
       input: {
-        main: 'index.html',
-        app: 'app.html',
+        main: path.join(__dirname, 'index.html'),
+        app: path.join(__dirname, 'app.html'),
       },
     },
-    outDir: 'dist',
+    outDir: path.join(__dirname, 'dist'),
+    emptyOutDir: true,
   },
   server: {
     port: 5173,
-    // Proxy vers le backend en développement
     proxy: {
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true,
-      },
-      '/ws': {
-        target: 'ws://localhost:3000',
-        ws: true,
       },
     },
   },

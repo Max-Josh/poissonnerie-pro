@@ -1,35 +1,56 @@
 'use strict';
 // ============================================================
-//  src/config/env.js – Chargement et validation des variables d'env
+//  src/config/env.js – Configuration sécurisée & validation
 // ============================================================
-require('dotenv').config({ path: require('path').join(__dirname, '../../.env') });
+const crypto = require('crypto');
+const path   = require('path');
+const os     = require('os');
+
+require('dotenv').config({ path: path.join(__dirname, '../../.env') });
+
+const isProd   = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+const isVercel = Boolean(process.env.VERCEL);
+
+// En production sans variable configurée, générer un secret fort en mémoire
+// (en Vercel, configurer JWT_SECRET et JWT_REFRESH_SECRET dans les variables d'env)
+function resolveSecret(envKey, devFallback) {
+  const val = process.env[envKey];
+  if (val && val.length >= 16) return val;
+  if (isProd) {
+    if (!val) {
+      console.warn(`[SECURITY] ${envKey} non défini en production : utilisation d'un secret éphémère.`);
+    }
+    return crypto.randomBytes(48).toString('hex');
+  }
+  return devFallback;
+}
+
+const defaultDbPath = isVercel
+  ? path.join(os.tmpdir(), 'poissonnerie.db')
+  : path.join(__dirname, '../../data/poissonnerie.db');
 
 const env = {
-  PORT:                    parseInt(process.env.PORT || '3000', 10),
-  NODE_ENV:                process.env.NODE_ENV || 'development',
-  APP_URL:                 process.env.APP_URL || 'http://localhost:3000',
+  PORT:                   parseInt(process.env.PORT || '3000', 10),
+  NODE_ENV:               process.env.NODE_ENV || (isVercel ? 'production' : 'development'),
+  IS_VERCEL:              isVercel,
+  IS_PROD:                isProd,
+  APP_URL:                process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000'),
 
-  JWT_SECRET:              process.env.JWT_SECRET || 'dev_secret_change_in_prod',
-  JWT_REFRESH_SECRET:      process.env.JWT_REFRESH_SECRET || 'dev_refresh_secret_change_in_prod',
-  JWT_EXPIRES_IN:          process.env.JWT_EXPIRES_IN || '8h',
-  JWT_REFRESH_EXPIRES_IN:  process.env.JWT_REFRESH_EXPIRES_IN || '7d',
+  JWT_SECRET:             resolveSecret('JWT_SECRET', 'dev_only_local_jwt_secret_poissonnerie_2026'),
+  JWT_REFRESH_SECRET:     resolveSecret('JWT_REFRESH_SECRET', 'dev_only_local_refresh_secret_poissonnerie_2026'),
+  JWT_EXPIRES_IN:         process.env.JWT_EXPIRES_IN || '8h',
+  JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
 
-  DB_PATH:                 process.env.DB_PATH || './data/poissonnerie.db',
+  DB_PATH:                process.env.DB_PATH || defaultDbPath,
 
-  SMTP_HOST:               process.env.SMTP_HOST || 'smtp.gmail.com',
-  SMTP_PORT:               parseInt(process.env.SMTP_PORT || '587', 10),
-  SMTP_SECURE:             process.env.SMTP_SECURE === 'true',
-  SMTP_USER:               process.env.SMTP_USER || '',
-  SMTP_PASS:               process.env.SMTP_PASS || '',
-  EMAIL_FROM:              process.env.EMAIL_FROM || 'Poissonnerie Pro <noreply@poissonnerie.ci>',
+  CORS_ORIGINS:           (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
 
-  CORS_ORIGINS:            (process.env.CORS_ORIGINS || 'http://localhost').split(',').map(s => s.trim()),
-
-  RATE_LIMIT_WINDOW_MS:    parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10),
-  RATE_LIMIT_MAX:          parseInt(process.env.RATE_LIMIT_MAX || '100', 10),
-  AUTH_RATE_LIMIT_MAX:     parseInt(process.env.AUTH_RATE_LIMIT_MAX || '10', 10),
-
-  LOG_LEVEL:               process.env.LOG_LEVEL || 'combined',
+  RATE_LIMIT_WINDOW_MS:   parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10),
+  RATE_LIMIT_MAX:         parseInt(process.env.RATE_LIMIT_MAX || '300', 10),
+  AUTH_RATE_LIMIT_MAX:    parseInt(process.env.AUTH_RATE_LIMIT_MAX || '25', 10),
 };
 
 module.exports = env;

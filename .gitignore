@@ -37,3 +37,15 @@ csharp-api/**/bin/
 csharp-api/**/obj/
 csharp-api/**/appsettings.Development.json
 .vercel
+
+# Node.js / Vite / Vercel
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+frontend/dist/
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.local

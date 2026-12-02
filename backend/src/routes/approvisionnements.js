@@ -1,20 +1,21 @@
 'use strict';
 // ============================================================
-//  routes/approvisionnements.js
+//  routes/approvisionnements.js – Approvisionnements sécurisés
 // ============================================================
+const crypto = require('crypto');
 const router = require('express').Router();
 const { body, validationResult } = require('express-validator');
 const { getDB } = require('../config/database');
 const { requireAuth } = require('../middleware/auth');
 const { requireMinRole } = require('../middleware/roleCheck');
+const { logFromReq } = require('../services/auditService');
 
 router.use(requireAuth);
 
-/** Génère un numéro de bon d'approvisionnement */
-function genererNumeroBon(codemagasin) {
+function genererNumeroBon(codeMagasin) {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
-  return `BON-${codemagasin}-${date}-${rand}`;
+  const rand = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `BON-${codeMagasin}-${date}-${rand}`;
 }
 
 // ── GET /api/approvisionnements ──────────────────────────────
@@ -22,7 +23,6 @@ router.get('/', (req, res) => {
   const db  = getDB();
   const mid = req.user.magasin_id;
   try {
-    // Détail d'un bon spécifique
     if (req.query.id) {
       const appro = db.prepare(`
         SELECT a.*, f.nom AS fournisseur_nom,
@@ -31,7 +31,7 @@ router.get('/', (req, res) => {
         LEFT JOIN fournisseurs f ON f.id = a.fournisseur_id
         LEFT JOIN utilisateurs u ON u.id = a.utilisateur_id
         WHERE a.id = ? AND a.magasin_id = ?
-      `).get(parseInt(req.query.id), mid);
+      `).get(parseInt(req.query.id, 10), mid);
 
       if (!appro) return res.status(404).json({ success: false, message: 'Bon introuvable' });
 
@@ -58,7 +58,7 @@ router.get('/', (req, res) => {
       LEFT JOIN appro_details ad ON ad.appro_id = a.id
       WHERE a.magasin_id = ? AND date(a.date_appro) BETWEEN ? AND ?
       GROUP BY a.id
-      ORDER BY a.date_appro DESC
+      ORDER BY a.date_appro DESC, a.id DESC
     `).all(mid, debut, fin);
 
     return res.json({ success: true, data: { approvisionnements: appros } });
@@ -77,7 +77,7 @@ router.post('/', requireMinRole('gerant'), [
 ], (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    return res.status(422).json({ success: false, errors: errors.array() });
+    return res.status(422).json({ success: false, message: 'Données invalides', errors: errors.array() });
   }
 
   const db  = getDB();
@@ -86,16 +86,42 @@ router.post('/', requireMinRole('gerant'), [
 
   try {
     const magasin = db.prepare('SELECT code_magasin FROM magasins WHERE id = ?').get(mid);
+    if (!magasin) return res.status(404).json({ success: false, message: 'Magasin introuvable' });
+
+    if (fournisseur_id) {
+      const fourn = db.prepare('SELECT id FROM fournisseurs WHERE id = ? AND magasin_id = ? AND actif = 1')
+        .get(parseInt(fournisseur_id, 10), mid);
+      if (!fourn) {
+        return res.status(422).json({ success: false, message: 'Fournisseur introuvable pour ce magasin' });
+      }
+    }
 
     const doAppro = db.transaction(() => {
-      const total = articles.reduce((s, a) => s + a.quantite * a.prix_unitaire, 0);
+      let total = 0;
+      const lignes = [];
+
+      for (const art of articles) {
+        const pid     = parseInt(art.produit_id, 10);
+        const qte     = parseFloat(art.quantite);
+        const pu      = parseFloat(art.prix_unitaire);
+        const produit = db.prepare('SELECT id, nom, stock_actuel FROM produits WHERE id = ? AND magasin_id = ? AND actif = 1')
+          .get(pid, mid);
+
+        if (!produit) {
+          throw new Error(`Produit ${pid} introuvable dans ce magasin`);
+        }
+
+        const sousTotal = Math.round(qte * pu * 100) / 100;
+        total += sousTotal;
+        lignes.push({ pid, qte, pu, sousTotal, produit });
+      }
 
       let numeroBon;
       let attempts = 0;
       do {
         numeroBon = genererNumeroBon(magasin.code_magasin);
         attempts++;
-        if (attempts > 10) throw new Error('Impossible de générer un numéro de bon unique');
+        if (attempts > 15) throw new Error('Impossible de générer un numéro de bon unique');
       } while (db.prepare('SELECT id FROM approvisionnements WHERE numero_bon = ?').get(numeroBon));
 
       const approResult = db.prepare(`
@@ -103,43 +129,49 @@ router.post('/', requireMinRole('gerant'), [
           (magasin_id, fournisseur_id, utilisateur_id, numero_bon,
            numero_bon_fournisseur, total, statut, notes)
         VALUES (?, ?, ?, ?, ?, ?, 'recu', ?)
-      `).run(mid, fournisseur_id || null, req.user.sub, numeroBon,
-             numero_bon_fournisseur || null, total, notes || null);
+      `).run(
+        mid,
+        fournisseur_id ? parseInt(fournisseur_id, 10) : null,
+        req.user.sub,
+        numeroBon,
+        numero_bon_fournisseur ? String(numero_bon_fournisseur).trim() : null,
+        total,
+        notes ? String(notes).trim() : null
+      );
 
       const approId = approResult.lastInsertRowid;
 
-      for (const art of articles) {
-        const sousTotal = art.quantite * art.prix_unitaire;
+      for (const l of lignes) {
+        const current    = db.prepare('SELECT stock_actuel FROM produits WHERE id = ?').get(l.pid);
+        const stockAvant = current.stock_actuel;
+        const stockApres = Math.round((stockAvant + l.qte) * 1000) / 1000;
 
         db.prepare(`
           INSERT INTO appro_details (appro_id, produit_id, quantite, prix_achat_unit, sous_total)
           VALUES (?, ?, ?, ?, ?)
-        `).run(approId, art.produit_id, art.quantite, art.prix_unitaire, sousTotal);
-
-        const produit    = db.prepare('SELECT stock_actuel FROM produits WHERE id = ? AND magasin_id = ?').get(art.produit_id, mid);
-        const stockAvant = produit ? produit.stock_actuel : 0;
-        const stockApres = stockAvant + art.quantite;
+        `).run(approId, l.pid, l.qte, l.pu, l.sousTotal);
 
         db.prepare(`UPDATE produits SET stock_actuel = ?, prix_achat = ?, updated_at = datetime('now') WHERE id = ? AND magasin_id = ?`)
-          .run(stockApres, art.prix_unitaire, art.produit_id, mid);
+          .run(stockApres, l.pu, l.pid, mid);
 
         db.prepare(`
           INSERT INTO mouvements_stock
             (produit_id, magasin_id, type_mouvement, quantite, stock_avant, stock_apres,
              reference_id, reference_type, utilisateur_id, notes)
           VALUES (?, ?, 'entree', ?, ?, ?, ?, 'approvisionnement', ?, ?)
-        `).run(art.produit_id, mid, art.quantite, stockAvant, stockApres,
-               approId, req.user.sub, `Approvisionnement ${numeroBon}`);
+        `).run(l.pid, mid, l.qte, stockAvant, stockApres, approId, req.user.sub, `Approvisionnement ${numeroBon}`);
       }
 
       return { approId, numeroBon, total };
     });
 
     const result = doAppro();
-    return res.status(201).json({ success: true, message: 'Approvisionnement enregistré', data: result });
+    logFromReq(req, 'CREATION', 'approvisionnement', result.approId, result.numeroBon, { total: result.total });
+    return res.status(201).json({ success: true, message: `Bon ${result.numeroBon} enregistré`, data: result });
   } catch (err) {
     console.error('[appros/POST]', err);
-    return res.status(500).json({ success: false, message: err.message });
+    const isBiz = err.message.includes('introuvable');
+    return res.status(isBiz ? 422 : 500).json({ success: false, message: isBiz ? err.message : 'Erreur serveur' });
   }
 });
 
