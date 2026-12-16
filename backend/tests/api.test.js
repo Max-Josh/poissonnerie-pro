@@ -290,4 +290,22 @@ describe('Poissonnerie Pro API — Suite de tests complète', () => {
     assert.equal(typeof vercelApp, 'function');
     assert.equal(typeof vercelApp.use, 'function');
   });
+
+  it('Super Admin peut se connecter sans magasin_id ou sur n\'importe quel magasin actif, pas un admin local', async () => {
+    const superDirect = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'superadmin@poissonnerie.ci', mot_de_passe: 'password' },
+    });
+    assert.equal(superDirect.status, 200);
+    assert.equal(superDirect.body.data.user.role, 'super_admin');
+
+    const superMag2 = await loginAs('MAG002', 'superadmin@poissonnerie.ci');
+    assert.equal(superMag2.user.code_magasin, 'MAG002');
+
+    const adminWrongStore = await req('/api/auth/login', {
+      method: 'POST',
+      body: { code_magasin: 'MAG002', email: 'admin@port.ci', mot_de_passe: 'password' },
+    });
+    assert.equal(adminWrongStore.status, 401);
+  });
 });

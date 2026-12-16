@@ -327,6 +327,36 @@
 }
 
 /* ---- Demo credentials bar on login ---- */
+.login-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  margin-bottom: 18px;
+}
+.login-tab {
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: rgba(255,255,255,0.65);
+  transition: all var(--transition);
+}
+.login-tab:hover {
+  color: #fff;
+}
+.login-tab.active {
+  background: rgba(14,165,233,0.28);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+.login-tab.super-tab.active {
+  background: linear-gradient(135deg, rgba(139,92,246,0.45), rgba(14,165,233,0.35));
+}
+
 .demo-box {
   margin-top: 22px;
   padding-top: 18px;
@@ -344,6 +374,14 @@
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
+}
+.demo-pill-full {
+  grid-column: 1 / -1;
+  background: rgba(139,92,246,0.18) !important;
+  border-color: rgba(167,139,250,0.4) !important;
+}
+.demo-pill-full strong {
+  color: #c4b5fd !important;
 }
 .demo-pill {
   padding: 8px 10px;

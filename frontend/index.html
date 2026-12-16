@@ -49,12 +49,17 @@
       </div>
 
       <h1 class="login-title">Bienvenue à bord</h1>
-      <p class="login-subtitle">Sélectionnez votre point de vente pour accéder au tableau de bord</p>
+      <p id="login-subtitle" class="login-subtitle">Sélectionnez votre point de vente pour accéder au tableau de bord</p>
+
+      <div class="login-tabs" role="tablist" aria-label="Type de connexion">
+        <button type="button" id="tab-store" class="login-tab active" role="tab" aria-selected="true">Espace Magasin</button>
+        <button type="button" id="tab-super" class="login-tab super-tab" role="tab" aria-selected="false">Super Admin</button>
+      </div>
 
       <div id="login-error" class="login-error hidden" role="alert"></div>
 
       <form id="login-form" class="login-form" novalidate>
-        <div class="form-group">
+        <div id="magasin-group" class="form-group">
           <label class="form-label" for="magasin_id">Magasin / Point de vente</label>
           <select id="magasin_id" class="form-select" required>
             <option value="">Chargement des magasins...</option>
@@ -90,6 +95,10 @@
       <div class="demo-box">
         <div class="demo-box-title">Accès démo instantané (mot de passe : password)</div>
         <div class="demo-pills">
+          <button type="button" class="demo-pill demo-pill-full" data-mode="super" data-code="MAG001" data-email="superadmin@poissonnerie.ci">
+            <strong>Super Admin — Multi-Magasins &amp; Audit</strong>
+            superadmin@poissonnerie.ci
+          </button>
           <button type="button" class="demo-pill" data-code="MAG001" data-email="admin@port.ci">
             <strong>Admin — Port (MAG001)</strong>
             admin@port.ci

@@ -60,23 +60,49 @@ router.post('/login', authLimiter, [
   const db = getDB();
 
   try {
-    let magasin;
+    let magasin = null;
     if (magasin_id) {
       magasin = db.prepare('SELECT * FROM magasins WHERE id = ? AND actif = 1').get(parseInt(magasin_id, 10));
+      if (!magasin) {
+        return res.status(404).json({ success: false, message: 'Magasin introuvable ou inactif' });
+      }
     } else if (code_magasin) {
       magasin = db.prepare('SELECT * FROM magasins WHERE UPPER(code_magasin) = UPPER(?) AND actif = 1').get(String(code_magasin).trim());
+      if (!magasin) {
+        return res.status(404).json({ success: false, message: 'Magasin introuvable ou inactif' });
+      }
+    } else {
+      // Mode Super Admin sans magasin précisé : rattacher au premier magasin actif par défaut
+      magasin = db.prepare('SELECT * FROM magasins WHERE actif = 1 ORDER BY id ASC LIMIT 1').get();
+      if (!magasin) {
+        return res.status(404).json({ success: false, message: 'Aucun magasin actif' });
+      }
     }
 
-    if (!magasin) {
-      return res.status(404).json({ success: false, message: 'Magasin introuvable ou inactif' });
-    }
-
-    const user = db.prepare(`
+    // D'abord rechercher l'utilisateur dans le magasin sélectionné,
+    // puis autoriser un super_admin à se connecter quel que soit le magasin choisi.
+    let user = db.prepare(`
       SELECT u.*, m.nom AS magasin_nom, m.code_magasin
       FROM utilisateurs u
       JOIN magasins m ON m.id = u.magasin_id
       WHERE LOWER(u.email) = LOWER(?) AND u.magasin_id = ? AND u.actif = 1
     `).get(email, magasin.id);
+
+    if (!user) {
+      const superUser = db.prepare(`
+        SELECT u.*
+        FROM utilisateurs u
+        WHERE LOWER(u.email) = LOWER(?) AND u.role = 'super_admin' AND u.actif = 1
+      `).get(email);
+      if (superUser) {
+        user = {
+          ...superUser,
+          magasin_id:   magasin.id,
+          magasin_nom:  magasin.nom,
+          code_magasin: magasin.code_magasin,
+        };
+      }
+    }
 
     if (!user || !(await authSvc.verifyPassword(mot_de_passe, user.mot_de_passe))) {
       logAction({
