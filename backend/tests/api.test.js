@@ -308,4 +308,62 @@ describe('Poissonnerie Pro API — Suite de tests complète', () => {
     });
     assert.equal(adminWrongStore.status, 401);
   });
+
+  it('Onboarding client Super Admin : création magasin + admin initial + switch + isolation', async () => {
+    const sup = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'superadmin@poissonnerie.ci', mot_de_passe: 'password' },
+    });
+    assert.equal(sup.status, 200);
+
+    // 1. Créer un nouveau magasin client avec son admin initial
+    const onboard = await req('/api/magasins', {
+      method: 'POST',
+      token: sup.body.data.access_token,
+      body: {
+        code_magasin: 'MAG003',
+        nom: 'Poissonnerie Océan Bleu',
+        ville: 'Bouaké',
+        admin_initial: {
+          nom: 'KOUASSI',
+          prenom: 'Paul',
+          email: 'admin@oceanbleu.ci',
+          mot_de_passe: 'Client@2026',
+          must_change_password: true,
+        },
+      },
+    });
+    assert.equal(onboard.status, 201);
+    assert.equal(onboard.body.data.code_magasin, 'MAG003');
+    assert.equal(onboard.body.data.admin_created.email, 'admin@oceanbleu.ci');
+
+    // 2. Super Admin bascule son espace vers MAG003 et ajoute un vendeur au client
+    const sw = await req('/api/auth/switch-magasin', {
+      method: 'POST',
+      token: sup.body.data.access_token,
+      body: { magasin_id: onboard.body.data.id },
+    });
+    assert.equal(sw.status, 200);
+    assert.equal(sw.body.data.user.code_magasin, 'MAG003');
+
+    const vend = await req('/api/utilisateurs', {
+      method: 'POST',
+      token: sw.body.data.access_token,
+      body: {
+        magasin_id: onboard.body.data.id,
+        nom: 'YAO',
+        email: 'vendeur@oceanbleu.ci',
+        mot_de_passe: 'Vendeur@2026',
+        role: 'vendeur',
+      },
+    });
+    assert.equal(vend.status, 201);
+
+    // 3. Le nouvel admin client se connecte à MAG003 et est totalement isolé (0 produits)
+    const clientLogin = await loginAs('MAG003', 'admin@oceanbleu.ci', 'Client@2026');
+    assert.equal(clientLogin.must_change_password, true);
+    const clientProds = await req('/api/produits', { token: clientLogin.access_token });
+    assert.equal(clientProds.status, 200);
+    assert.equal(clientProds.body.data.produits.length, 0);
+  });
 });

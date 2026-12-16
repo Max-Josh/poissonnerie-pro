@@ -8,6 +8,7 @@ const { getDB } = require('../config/database');
 const authSvc   = require('../services/authService');
 const { logAction, logFromReq } = require('../services/auditService');
 const { requireAuth } = require('../middleware/auth');
+const { requireRole } = require('../middleware/roleCheck');
 const { authLimiter } = require('../middleware/rateLimiter');
 
 // ── GET /api/auth/magasins (public — sélecteur page login) ───
@@ -29,7 +30,8 @@ router.get('/magasins', (req, res) => {
 // ── GET /api/auth/me ─────────────────────────────────────────
 router.get('/me', requireAuth, (req, res) => {
   try {
-    const user = getDB().prepare(`
+    const db = getDB();
+    const user = db.prepare(`
       SELECT u.id, u.magasin_id, u.nom, u.prenom, u.email, u.telephone, u.poste, u.role,
              u.must_change_password, u.dernier_login,
              m.nom AS magasin_nom, m.code_magasin, m.ville AS magasin_ville
@@ -39,6 +41,18 @@ router.get('/me', requireAuth, (req, res) => {
     `).get(req.user.sub);
 
     if (!user) return res.status(404).json({ success: false, message: 'Utilisateur introuvable' });
+
+    if (user.role === 'super_admin' && req.user.magasin_id && req.user.magasin_id !== user.magasin_id) {
+      const activeMag = db.prepare('SELECT id, nom, code_magasin, ville FROM magasins WHERE id = ? AND actif = 1')
+        .get(req.user.magasin_id);
+      if (activeMag) {
+        user.magasin_id    = activeMag.id;
+        user.magasin_nom   = activeMag.nom;
+        user.code_magasin  = activeMag.code_magasin;
+        user.magasin_ville = activeMag.ville;
+      }
+    }
+
     return res.json({ success: true, data: { user } });
   } catch (err) {
     console.error('[auth/me]', err);
@@ -196,6 +210,60 @@ router.post('/refresh', async (req, res) => {
     });
   } catch (err) {
     console.error('[auth/refresh]', err);
+    return res.status(500).json({ success: false, message: 'Erreur serveur' });
+  }
+});
+
+// ── POST /api/auth/switch-magasin (super_admin uniquement) ────
+router.post('/switch-magasin', requireAuth, requireRole(['super_admin']), [
+  body('magasin_id').isInt({ min: 1 }).withMessage('magasin_id invalide'),
+], (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(422).json({ success: false, message: 'Magasin invalide', errors: errors.array() });
+  }
+
+  const db  = getDB();
+  const mid = parseInt(req.body.magasin_id, 10);
+
+  try {
+    const magasin = db.prepare('SELECT * FROM magasins WHERE id = ? AND actif = 1').get(mid);
+    if (!magasin) return res.status(404).json({ success: false, message: 'Magasin introuvable ou inactif' });
+
+    const user = db.prepare('SELECT * FROM utilisateurs WHERE id = ? AND actif = 1').get(req.user.sub);
+    if (!user) return res.status(404).json({ success: false, message: 'Utilisateur introuvable' });
+
+    const scopedUser = {
+      ...user,
+      magasin_id:   magasin.id,
+      magasin_nom:  magasin.nom,
+      code_magasin: magasin.code_magasin,
+    };
+
+    const accessToken = authSvc.generateAccessToken(scopedUser);
+    logFromReq(req, 'CHANGEMENT_MAGASIN', 'magasin', magasin.id, magasin.nom, { code: magasin.code_magasin });
+
+    return res.json({
+      success: true,
+      message: `Espace basculé sur ${magasin.nom} (${magasin.code_magasin})`,
+      data: {
+        access_token: accessToken,
+        user: {
+          id:           scopedUser.id,
+          nom:          scopedUser.nom,
+          prenom:       scopedUser.prenom,
+          email:        scopedUser.email,
+          telephone:    scopedUser.telephone,
+          poste:        scopedUser.poste,
+          role:         scopedUser.role,
+          magasin_id:   scopedUser.magasin_id,
+          magasin_nom:  scopedUser.magasin_nom,
+          code_magasin: scopedUser.code_magasin,
+        },
+      },
+    });
+  } catch (err) {
+    console.error('[auth/switch-magasin]', err);
     return res.status(500).json({ success: false, message: 'Erreur serveur' });
   }
 });

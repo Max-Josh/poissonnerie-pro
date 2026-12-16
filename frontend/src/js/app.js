@@ -180,6 +180,10 @@ export async function navigate(pageId, params = {}) {
       closeModal,
       params,
       refreshBadges,
+      onUserUpdated: (updated) => {
+        state.user = updated;
+        renderUserHeader();
+      },
     });
   } catch (err) {
     container.innerHTML = `<div class="alert alert-danger">${escapeHtml(err.message || 'Erreur de chargement')}</div>`;
@@ -203,14 +207,15 @@ document.getElementById('btn-logout').addEventListener('click', async () => {
   window.location.href = '/';
 });
 
-document.getElementById('btn-change-pwd').addEventListener('click', () => {
+function openChangePasswordModal(forced = false) {
   const modal = openModal(`
     <div class="modal-header">
-      <h3 class="modal-title">Changer mon mot de passe</h3>
-      <button type="button" class="modal-close" data-close-modal>${icons.x()}</button>
+      <h3 class="modal-title">${forced ? 'Première connexion — Nouveau mot de passe requis' : 'Changer mon mot de passe'}</h3>
+      ${forced ? '' : `<button type="button" class="modal-close" data-close-modal>${icons.x()}</button>`}
     </div>
     <form id="pwd-form">
       <div class="modal-body">
+        ${forced ? '<div class="alert alert-warning mb-4">Pour votre sécurité, veuillez remplacer votre mot de passe provisoire avant d\'utiliser l\'application.</div>' : ''}
         <div class="form-group">
           <label class="form-label">Mot de passe actuel</label>
           <input type="password" name="ancien" class="form-input" required>
@@ -225,13 +230,22 @@ document.getElementById('btn-change-pwd').addEventListener('click', () => {
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-close-modal>Annuler</button>
+        ${forced ? '' : '<button type="button" class="btn btn-secondary" data-close-modal>Annuler</button>'}
         <button type="submit" class="btn btn-primary">Mettre à jour</button>
       </div>
     </form>
   `);
 
-  modal.querySelector('#pwd-form').addEventListener('submit', async (e) => {
+  if (forced) {
+    // Empêcher la fermeture par clic extérieur si obligatoire
+    const clone = modal.cloneNode(true);
+    modal.parentNode.replaceChild(clone, modal);
+    clone.querySelector('#pwd-form').addEventListener('submit', handleSubmit);
+    return;
+  }
+  modal.querySelector('#pwd-form').addEventListener('submit', handleSubmit);
+
+  async function handleSubmit(e) {
     e.preventDefault();
     const fd = new FormData(e.target);
     const ancien  = fd.get('ancien');
@@ -246,13 +260,17 @@ document.getElementById('btn-change-pwd').addEventListener('click', () => {
         method: 'POST',
         body: JSON.stringify({ ancien_mot_de_passe: ancien, nouveau_mot_de_passe: nouveau }),
       });
+      state.user.must_change_password = 0;
+      setSession({ user: state.user });
       closeModal();
       showToast('success', 'Mot de passe modifié avec succès.');
     } catch (err) {
       showToast('error', err.message);
     }
-  });
-});
+  }
+}
+
+document.getElementById('btn-change-pwd').addEventListener('click', () => openChangePasswordModal(false));
 
 // ---- Initialisation ----
 async function bootstrap() {
@@ -270,6 +288,10 @@ async function bootstrap() {
   await refreshBadges();
   const initialHash = window.location.hash.replace('#', '') || 'dashboard';
   await navigate(initialHash);
+
+  if (state.user.must_change_password) {
+    openChangePasswordModal(true);
+  }
 }
 
 bootstrap();

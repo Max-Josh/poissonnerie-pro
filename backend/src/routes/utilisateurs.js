@@ -74,6 +74,11 @@ router.post('/', [
   }
 
   try {
+    const targetMag = db.prepare('SELECT id FROM magasins WHERE id = ? AND actif = 1').get(targetMagasinId);
+    if (!targetMag) {
+      return res.status(404).json({ success: false, message: 'Magasin cible introuvable ou inactif.' });
+    }
+
     const existing = db.prepare('SELECT id FROM utilisateurs WHERE LOWER(email) = LOWER(?)').get(req.body.email);
     if (existing) {
       return res.status(422).json({ success: false, message: 'Cet email est déjà utilisé.' });
@@ -144,10 +149,20 @@ router.put('/:id', [
     const updates = [];
     const params  = [];
 
-    for (const f of ['nom', 'prenom', 'email', 'telephone', 'poste', 'role', 'actif']) {
+    if (actor.role === 'super_admin' && req.body.magasin_id !== undefined) {
+      const nextMagId = parseInt(req.body.magasin_id, 10);
+      const targetMag = db.prepare('SELECT id FROM magasins WHERE id = ? AND actif = 1').get(nextMagId);
+      if (!targetMag) return res.status(404).json({ success: false, message: 'Magasin cible introuvable ou inactif' });
+      updates.push('magasin_id = ?');
+      params.push(nextMagId);
+    }
+
+    for (const f of ['nom', 'prenom', 'email', 'telephone', 'poste', 'role', 'actif', 'must_change_password']) {
       if (req.body[f] !== undefined) {
         updates.push(`${f} = ?`);
-        params.push(f === 'actif' ? (req.body[f] ? 1 : 0) : (req.body[f] ? String(req.body[f]).trim() : null));
+        params.push((f === 'actif' || f === 'must_change_password')
+          ? (Number(req.body[f]) ? 1 : 0)
+          : (req.body[f] ? String(req.body[f]).trim() : null));
       }
     }
 
