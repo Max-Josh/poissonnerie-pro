@@ -34,6 +34,7 @@ const env = {
   NODE_ENV:               process.env.NODE_ENV || (isVercel ? 'production' : 'development'),
   IS_VERCEL:              isVercel,
   IS_PROD:                isProd,
+  DEMO_MODE:              process.env.DEMO_MODE === 'true',
   APP_URL:                process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000'),
 
   JWT_SECRET:             resolveSecret('JWT_SECRET', 'dev_only_local_jwt_secret_poissonnerie_2026'),

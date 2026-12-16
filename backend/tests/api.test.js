@@ -72,11 +72,13 @@ describe('Poissonnerie Pro API — Suite de tests complète', () => {
     assert.ok(res.body.data.produits >= 10);
   });
 
-  it('GET /api/auth/magasins expose uniquement les infos publiques', async () => {
-    const res = await req('/api/auth/magasins');
-    assert.equal(res.status, 200);
-    assert.equal(res.body.data.magasins.length, 2);
-    assert.equal(res.body.data.magasins[0].email, undefined);
+  it('GET /api/auth/magasins est protégé (401 sans token) et /api/auth/config ne fuit pas de clients', async () => {
+    const pubMags = await req('/api/auth/magasins');
+    assert.equal(pubMags.status, 401);
+
+    const cfg = await req('/api/auth/config');
+    assert.equal(cfg.status, 200);
+    assert.equal(typeof cfg.body.data.demo_mode, 'boolean');
   });
 
   it('Bloque les routes protégées sans token (401)', async () => {
@@ -289,6 +291,24 @@ describe('Poissonnerie Pro API — Suite de tests complète', () => {
     const vercelApp = require('../../api/index');
     assert.equal(typeof vercelApp, 'function');
     assert.equal(typeof vercelApp.use, 'function');
+  });
+
+  it('Connexion SaaS unifiée : email + mot de passe résout automatiquement magasin et rôle', async () => {
+    const v1 = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'vendeur@port.ci', mot_de_passe: 'password' },
+    });
+    assert.equal(v1.status, 200);
+    assert.equal(v1.body.data.user.role, 'vendeur');
+    assert.equal(v1.body.data.user.code_magasin, 'MAG001');
+
+    const a2 = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'admin@marche.ci', mot_de_passe: 'password' },
+    });
+    assert.equal(a2.status, 200);
+    assert.equal(a2.body.data.user.role, 'admin');
+    assert.equal(a2.body.data.user.code_magasin, 'MAG002');
   });
 
   it('Super Admin peut se connecter sans magasin_id ou sur n\'importe quel magasin actif, pas un admin local', async () => {
